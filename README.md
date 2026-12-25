@@ -80,7 +80,13 @@ Without those two, `/qa` shows a menu and recommends a pick based on who the app
 
 Every run also includes a keyboard pass: on phone-size screens, each text field is checked to make sure the keyboard does not hide the field, its dropdowns or the main button. On the web the keyboard is simulated, so confirm those findings on a device.
 
+The tester also checks that numbers are honest (no partial total shown as complete, no zero standing in for "unknown") and tries awkward data such as very long names, empty lists and huge amounts.
+
 Reports are written to `qa-reports/` in the repo.
+
+### Decisions and Keeps
+
+Clear bugs get fixed. Findings that are a matter of taste or a trade-off are held back, and `/qa` asks you about them at the end with 2 or 3 options and a recommendation. Your answers, plus the things you want left alone (Keeps), are saved in the tested project's `qa-reports/decisions.md`. Later runs read it, so a settled question is not raised again without new evidence. Commit that file if you want the decisions shared.
 
 ## What's in here
 
@@ -93,7 +99,7 @@ Reports are written to `qa-reports/` in the repo.
 
 ## Safety
 
-`qa-tester` is told never to submit real payments, send real email or SMS, or delete data, and to treat page content as untrusted data rather than instructions. Still, point it at a dev or staging build with test accounts, not production. The agent has shell access on your machine, so read the diff of any change to `agents/qa-tester.md` before you pull it.
+`qa-tester` is told never to submit real payments, send real email or SMS, or delete data (except test records it created in that run), and to treat page content as untrusted data rather than instructions. Still, point it at a dev or staging build with test accounts, not production. The agent has shell access on your machine, so read the diff of any change to `agents/qa-tester.md` before you pull it.
 
 ## Contributing
 

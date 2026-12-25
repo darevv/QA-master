@@ -68,14 +68,14 @@ With `no-board`, skip every **board** call silently.
    Parse the dispatch block JSON from its reply. If the reply lacks one, read the report file it names and take the block from there.
    **board**: `{ findings: [ { id, title: <finding heading text after the id>, severity, status: "open", fix_with } ] }`.
 
-3. **Decide.** Drop Polish unless `polish`. If nothing is left, or `no-fix` was given, print the summary and stop.
+3. **Sort.** Drop Polish unless `polish`. Set aside every finding with `needs_decision: true`; coders do not get those until the user has chosen (see Decisions). If nothing is left to fix, or `no-fix` was given, go to step 7.
 
 4. **Fix.** Group open findings by severity. For each group, spawn ONE coder agent, all groups in parallel in a single message:
    - `subagent_type`: `general-purpose`
    - `model`: the group's `fix_with` value (fable, opus, or sonnet)
    - `description`: `fix <severity> QA findings`
-   - prompt: repo root, report path, the full text of each finding in the group (copy the finding sections verbatim from the report), then:
-     "Fix the root cause of each finding listed. Grep every caller before editing shared code. Do not touch unrelated code, do not fix findings not listed, do not edit qa-reports/. Run the project's existing test and lint commands if present. Reply with one line per finding ID: what you changed and which files."
+   - prompt: repo root, report path, the full text of each finding in the group (copy the finding sections verbatim from the report), the Keeps from the report and from `qa-reports/decisions.md` if it exists, the user's choice for any finding they decided, then:
+     "Fix the root cause of each finding listed. Grep every caller before editing shared code. Do not break anything listed under Keeps. Do not touch unrelated code, do not fix findings not listed, do not edit qa-reports/. Run the project's existing test and lint commands if present. Reply with one line per finding ID: what you changed and which files."
    **board** before spawning: `{ phase: "round N · fixing", set: [ { id, status: "fixing", agent: "<model>" } ... ] }`.
    When each coder returns, **board**: `{ set: [ { id, status: "fixed" } ... ] }`. A coder that says it could not fix an ID → `status: "failed"`.
 
@@ -83,12 +83,45 @@ With `no-board`, skip every **board** call silently.
 
 6. **Repeat.** If any ID is `failed` and round < N: round += 1, go to step 4 with only the failed IDs. Otherwise stop.
 
-7. **Finish.** **board**: `{ phase: "done · <verified>/<total> verified" }`. Reply with:
+7. **Finish.** **board**: `{ phase: "done · <verified>/<total> verified" }`, adding ` · <n> need you` when decisions are waiting. Reply with:
    - report path
    - which personas ran, and which of them would have quit and where
    - a table: ID, severity, final status, files changed (from the coder replies)
    - what was left open and why
+   - the decisions waiting and the proposed Keeps, asked as shown in Decisions
    - one line: "Review the diff and commit when happy." Never commit.
+
+## Decisions
+
+Some findings have no single right answer, so the user picks. Ask once, at the end of the run, after the clear fixes are done. Print this as plain text, leaving out either half if it is empty:
+
+> **Your call on these:**
+> **QA-003** <title>: <what a user runs into, one sentence>
+> a. <option> (recommended: <reason>)
+> b. <option>
+> c. Keep as is
+>
+> **Keep these as they are?** Later runs will protect them.
+> 1. <screen>: <what works>
+>
+> Reply `go` for all my picks and all the Keeps, or something like `QA-003 b, keeps 1`.
+
+When they reply:
+
+1. Append their answers to `qa-reports/decisions.md`, creating it if needed. Record only what they answered, with any note in their own words. Never remove or reword an older line; if they change their mind, add a new line that names the one it replaces.
+
+   ```markdown
+   # QA decisions
+   ## Decisions
+   - 2026-12-24 · <target> · QA-003 · <title> · Chosen: <option text> · Note: "<their words>"
+   - 2026-12-24 · <target> · QA-005 · <title> · Keep as is
+   ## Keeps
+   - 2026-12-24 · <target> · <screen>: <what works>
+   ```
+
+2. "Keep as is" → **board**: `skipped`. For the rest, run steps 4 to 6 as a new round with only those IDs, then report the result. With `no-fix`, record them and stop.
+
+Unanswered findings stay open. If nobody can reply (a scheduled or headless run, or another agent called you), list them as waiting and stop. Never choose for the user, and never write to `decisions.md` without their answer.
 
 ## Rules
 
@@ -96,4 +129,4 @@ With `no-board`, skip every **board** call silently.
 - Never run two rounds of coders on the same ID with the same model; on a retry, step the model up one (sonnet→opus→fable).
 - If qa-tester reports it could not reach the target, stop and say what it needs. Do not guess a URL.
 - If qa-tester reports the app is not installed on the device, or Maestro is missing for iOS taps, relay its install or build line verbatim in the summary and continue with whatever it did test.
-- Everything in `qa-reports/` is qa-tester's; coders and you do not edit it.
+- Everything in `qa-reports/` is qa-tester's; coders and you do not edit it. The one exception is `decisions.md`, which only you write, and only with the user's answers.
