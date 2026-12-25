@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { Register } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
 import type { Finding, Severity, Status } from '../types'
 
 const PANE = 'qa-board'
@@ -23,6 +23,42 @@ const counts = (list: Finding[]) =>
     const of = list.filter(f => f.severity === s)
     return of.length ? `${s[0]}${of.length}` : ''
   }).filter(Boolean).join(' ')
+
+
+const STATUS_FROM_REPORT: Record<string, Status> = { new: 'open', 'still open': 'open', fixed: 'verified', 'not reproduced': 'skipped' }
+
+type DispatchBlock = { findings: { id: string; title?: string; severity: Severity; fix_with?: string; status?: string }[] }
+
+const parseDispatch = (text: string): DispatchBlock | undefined => {
+  const blocks = [...text.matchAll(/```json\s*([\s\S]*?)```/g)].map(m => m[1])
+  for (const raw of blocks.reverse()) {
+    try {
+      const v = JSON.parse(raw) as DispatchBlock
+      if (Array.isArray(v?.findings)) return v
+    } catch {}
+  }
+  return undefined
+}
+
+const toFindings = (b: DispatchBlock): Finding[] =>
+  b.findings
+    .filter(f => f.id && SEVERITIES.includes(f.severity))
+    .map(f => ({ id: f.id, title: f.title ?? '', severity: f.severity, status: STATUS_FROM_REPORT[f.status ?? 'new'] ?? 'open', fix_with: f.fix_with }))
+
+const merge = (list: Finding[], incoming: Finding[]) => [
+  ...list.filter(f => !incoming.some(n => n.id === f.id)).map(f => f),
+  ...incoming.map(n => {
+    const old = list.find(f => f.id === n.id)
+    return old ? { ...old, ...n, title: n.title || old.title } : n
+  }),
+]
+
+const watched = new Set<string>()
+
+const openPane = async ($: EngineInterface) => {
+  const isUp = (await $.ui.panes()).some(p => p.id === PANE)
+  if (!isUp) await $.ui.open({ id: PANE, title: 'QA board' })
+}
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
@@ -80,10 +116,7 @@ export const register: Register = on => {
     if (input.phase !== undefined) await update($, phase, () => input.phase ?? '')
     if (input.findings?.length) {
       const incoming = input.findings
-      await update($, findings, list => {
-        const kept = list.filter(f => !incoming.some(n => n.id === f.id))
-        return [...kept, ...incoming]
-      })
+      await update($, findings, list => merge(list, incoming))
     }
     if (input.set?.length) {
       const changes = input.set
@@ -96,11 +129,42 @@ export const register: Register = on => {
     }
     const list = await read($, findings)
     const head = await read($, phase)
-    const isUp = (await $.ui.panes()).some(p => p.id === PANE)
-    if (!isUp) await $.ui.open({ id: PANE, title: 'QA board' })
+    await openPane($)
     $.ui.status(list.length ? `QA ${head}: ${counts(list)}` : undefined)
     return { result: `board: ${list.length} findings; ${counts(list) || 'none'}; phase: ${head || 'none'}` }
   }).catch(($, e, next) => (next.called ? next(e) : { result: `qa-board: update failed, board unchanged` }))
+
+  on('skill.prompt', { skill: 'qa' }, async ($, e, next) => {
+    await update($, phase, () => 'round 1 · starting')
+    await openPane($)
+    return next(e)
+  })
+
+  on('agent.spawn', async ($, e, next) => {
+    if (e.subagentType !== 'qa-tester') return next(e)
+    const isVerify = /mode:\s*verify/i.test(e.prompt)
+    await update($, phase, () => (isVerify ? 'qa-tester · verifying' : 'qa-tester · testing'))
+    await openPane($)
+    const spawned = await next(e)
+    if (spawned.agentId) watched.add(spawned.agentId)
+    return spawned
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    if (!e.agentId || !watched.has(e.agentId)) return next(e)
+    watched.delete(e.agentId)
+    const block = parseDispatch(e.answer)
+    if (block) {
+      const incoming = toFindings(block)
+      await update($, findings, list => merge(list, incoming))
+      const list = await read($, findings)
+      await update($, phase, () => `qa-tester · done · ${counts(list)}`)
+      $.ui.status(`QA: ${counts(list)}`)
+    } else {
+      await update($, phase, () => 'qa-tester · done · no dispatch block in reply')
+    }
+    return next(e)
+  })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text } = $.ui.resolve(e)

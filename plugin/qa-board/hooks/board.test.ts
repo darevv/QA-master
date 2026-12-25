@@ -49,3 +49,34 @@ test('replacing a finding by id keeps one row', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: /✓ QA-003 b/ })).toBeDefined()
   await ui.unmount()
 })
+
+test('a qa-tester run opens the board and fills it from the dispatch block', async ($, on) => {
+  bottom(on)
+  on('agent.spawn', () => ({ model: 'sonnet', agentId: 'agent-1' }))
+  on('turn.complete', (_$, e) => ({ text: e.answer }))
+  await $.agent.spawn({ prompt: 'mode: explore', subagentType: 'qa-tester', description: 'qa', parentModel: 'sonnet', tool_use_id: 't1', provider: { plugin: 'engine', tier: 'core' }, background: true, fork: false })
+  const answer = [
+    'Report written.',
+    '```json',
+    JSON.stringify({ findings: [{ id: 'QA-010', title: 'Hero CTA unreadable on mobile', severity: 'Major', fix_with: 'opus', status: 'new' }] }),
+    '```',
+  ].join('\n')
+  await $.turn.complete({ answer, durationMs: 1, isAborted: false, turnId: 'turn-1', agentId: 'agent-1', reason: 'answer' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /qa-tester · done · M1/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /○ QA-010 Hero CTA unreadable on mobile/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('launching /qa opens the board', async ($, on) => {
+  let opens = 0
+  on('ui.panes', () => ({ value: [] }))
+  on('ui.open', () => { opens += 1; return { value: { isPlaced: true } } })
+  on('ui.status', () => ({ value: undefined }))
+  on('skill.prompt', (_$, e) => ({ text: e.text }))
+  await $.skill.prompt({ skill: 'qa', text: '# /qa' })
+  expect(opens).toBe(1)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /round 1 · starting/ })).toBeDefined()
+  await ui.unmount()
+})
