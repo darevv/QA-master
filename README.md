@@ -37,7 +37,7 @@ Then restart Claude Code (or run `/reload-plugins`). Without the sidebar, run `/
 | Web (default) | [`playwright-skill`](https://github.com/lackeyjb/playwright-skill) at `~/.claude/skills/playwright-skill` with its `node_modules` | `git clone https://github.com/lackeyjb/playwright-skill ~/.claude/skills/playwright-skill`, then follow its setup (installs Playwright + Chromium) |
 | Web, logged-in sessions (`chrome`) | The Claude in Chrome browser extension | Chrome Web Store (search "Claude") |
 | iOS (`ios`) | macOS, Xcode, an iOS Simulator device booted, and the app installed on it | App Store |
-| iOS (`ios`) | [Maestro](https://maestro.mobile.dev) (needs Java 17+) | `brew install maestro` or `curl -fsSL "https://get.maestro.mobile.dev" \| bash` |
+| iOS (`ios`) | [Maestro](https://maestro.mobile.dev) (needs Java 17+) | `curl -fsSL "https://get.maestro.mobile.dev" \| bash` (not `brew install maestro`, an unrelated product) |
 | Android (`android`) | Android SDK with `adb` and a running emulator, and the app installed on it | Android Studio |
 | Sidebar (optional) | The `qa-board` plugin from this repo | see Install |
 
@@ -48,7 +48,7 @@ Pick the row for what you're testing. Everything marked "Everything" is needed e
 Run `/qa` in your app's repo:
 
 ```
-/qa [url | app-id] [chrome | ios | android] [device NAME] [verify ID,ID] [rounds N] [polish] [no-fix] [journeys "a, b"] [no-board]
+/qa [url | app-id] [chrome | ios | android] [device NAME] [verify ID,ID] [rounds N] [polish] [no-fix] [journeys "a, b"] [personas 1,2 | all] [fresh | insider] [no-board]
 ```
 
 | Argument | Meaning |
@@ -62,7 +62,23 @@ Run `/qa` in your app's repo:
 | `no-fix` | Find and report only |
 | `verify ID,...` | Skip exploring; re-check those IDs from the latest report |
 | `journeys "a, b"` | Limit testing to these flows |
+| `personas 1,2` / `personas all` | Who tests, by menu number or name. Skips that question |
+| `fresh` / `insider` | Whether the tester may learn the app before testing it. Skips that question |
 | `no-board` | Run without the sidebar |
+
+Without those two, `/qa` shows a menu and recommends a pick based on who the app is for:
+
+1. Tech-challenged
+2. In a rush
+3. Low vision
+4. Distrustful
+5. Error-prone
+6. Bad connection
+7. All of them
+
+**Fresh** testers start knowing nothing, like a new user. **Insider** testers read the project first and cover more ground.
+
+Every run also includes a keyboard pass: on phone-size screens, each text field is checked to make sure the keyboard does not hide the field, its dropdowns or the main button. On the web the keyboard is simulated, so confirm those findings on a device.
 
 Reports are written to `qa-reports/` in the repo.
 
@@ -71,8 +87,8 @@ Reports are written to `qa-reports/` in the repo.
 | Path | Purpose |
 |---|---|
 | `skills/qa/SKILL.md` | The `/qa` orchestrator: the loop, arguments and rules |
-| `agents/qa-tester.md` | The tester agent: personas, drivers (Playwright, Chrome, simctl + Maestro, adb), report format |
-| `plugin/qa-board/` | Optional sidebar plugin (`qa-board` tool that `/qa` updates at each step) |
+| `agents/qa-tester.md` | The tester agent: personas, keyboard pass, drivers (Playwright, Chrome, simctl + Maestro, adb), report format |
+| `plugin/qa-board/` | Optional sidebar plugin (opens itself when `/qa` or `qa-tester` runs; `/qa` updates it at each step) |
 | `install.sh` | Symlinks the skill and agent into `~/.claude` |
 
 ## Safety

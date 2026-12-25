@@ -9,7 +9,7 @@ You are the orchestrator. qa-tester finds, coders fix, qa-tester verifies. You n
 
 ## Arguments
 
-`/qa [url | app-id] [chrome | ios | android] [device NAME] [verify ID,ID] [rounds N] [polish] [no-fix] [journeys "a, b"]`
+`/qa [url | app-id] [chrome | ios | android] [device NAME] [verify ID,ID] [rounds N] [polish] [no-fix] [journeys "a, b"] [personas 1,2 | all] [fresh | insider]`
 
 - `url`: target. Omitted → qa-tester detects dev servers. With `ios`/`android`, an app id (bundle id / package); omitted → qa-tester reads it from `app.json`.
 - `chrome`: use Claude in Chrome instead of Playwright (logged-in sessions).
@@ -21,6 +21,33 @@ You are the orchestrator. qa-tester finds, coders fix, qa-tester verifies. You n
 - `no-fix`: run qa-tester and show the board, do not dispatch coders.
 - `journeys`: limit qa-tester to these flows.
 - `no-board`: run without the sidebar.
+- `personas 1,2` / `personas all`: who tests, by menu number or name. Skips that question.
+- `fresh` / `insider`: whether the tester may learn the app first. Skips that question.
+
+## Ask who should test
+
+Do this after the board check and before the loop. Skip it for `verify`, when the arguments already answer both questions, or when nobody can reply (a scheduled or headless run, or another agent called you): then use your recommendation and say so in the final summary.
+
+Read the README and `package.json`/`app.json` just enough to tell who the app is for. Then print this menu as plain text, only the questions still open, and wait for the reply. Do not use AskUserQuestion; it cannot hold this many options.
+
+> This looks like an app for **<target user>**.
+>
+> **Who should test it?** Pick any, like `1, 3`:
+> 1. Tech-challenged: takes labels literally, gets stuck on icons and jargon
+> 2. In a rush: skips text, double-taps, leaves halfway and comes back
+> 3. Low vision: large text, needs contrast and big buttons
+> 4. Distrustful: wants price, privacy and how to cancel before continuing
+> 5. Error-prone: typos, wrong choices, goes back to change answers
+> 6. Bad connection: slow or dropped signal, retries
+> 7. All of them (slowest)
+>
+> **Should the tester know the app first?**
+> A. Fresh eyes: knows nothing, like a new user
+> B. Insider: reads the project first, covers more ground
+>
+> I'd pick **<numbers and letter>** because <one short reason about the target user>. Reply `go` for that, or something like `1, 2, A`.
+
+Recommend one to three personas that fit this app's target user, not the same ones every time. If the reply answers only one question, use your recommendation for the other. The keyboard pass always runs; it is not an option.
 
 ## Board
 
@@ -37,7 +64,7 @@ With `no-board`, skip every **board** call silently.
 1. **Start.** **board**: `{ reset: true, phase: "round 1 · testing" }`.
    Note the repo root (`git rev-parse --show-toplevel` or cwd).
 
-2. **Explore.** Spawn `qa-tester` (subagent_type `qa-tester`) with a prompt containing: the target or "detect dev servers", the driver(s), the device if given, journeys if given, and "mode: explore". Wait for it.
+2. **Explore.** Spawn `qa-tester` (subagent_type `qa-tester`) with a prompt containing: the target or "detect dev servers", the driver(s), the device if given, journeys if given, "mode: explore", "personas: <chosen names>", "knowledge: <fresh | insider>", and "run the keyboard pass on every screen with a text field". With `fresh`, do not tell it what the app does or how to get around; pass journeys as goals only. Wait for it.
    Parse the dispatch block JSON from its reply. If the reply lacks one, read the report file it names and take the block from there.
    **board**: `{ findings: [ { id, title: <finding heading text after the id>, severity, status: "open", fix_with } ] }`.
 
@@ -58,6 +85,7 @@ With `no-board`, skip every **board** call silently.
 
 7. **Finish.** **board**: `{ phase: "done · <verified>/<total> verified" }`. Reply with:
    - report path
+   - which personas ran, and which of them would have quit and where
    - a table: ID, severity, final status, files changed (from the coder replies)
    - what was left open and why
    - one line: "Review the diff and commit when happy." Never commit.
